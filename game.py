@@ -2,6 +2,7 @@ import pygame
 import random
 import escenas
 import math
+import os
 
 pygame.init()
 
@@ -9,6 +10,7 @@ pygame.init()
 colores = escenas.colores
 fuentetitulo = pygame.font.Font(None, 30)
 fuenteabajo = pygame.font.Font(None, 20)
+fuentegrande = pygame.font.Font(None, 70)
 volumen_general = 1
 volumen_musica = 1 * volumen_general
 volumen_sonidos = 1 * volumen_general
@@ -30,6 +32,7 @@ shop = pygame.image.load("sprites/shop.png")
 play = pygame.image.load("sprites/play.png")
 exit = pygame.image.load("sprites/exit.png")
 menu = pygame.image.load("sprites/menu.png")
+vs = pygame.image.load("sprites/vs.png")
 info = pygame.image.load("sprites/informacion.png").convert_alpha()
 configuracion = pygame.image.load("sprites/configuracion.png").convert_alpha()
 running = True
@@ -54,6 +57,27 @@ cooldownd = cooldown_disparos
 hitbox = pygame.Rect(x, y, player.get_width(), player.get_height())
 arrastrando = None
 mejorpuntuacion = 0
+
+# ----- Modo VS (2 jugadores en el mismo computador) -----
+# Imagenes base sin escalar, para armar los personajes del modo VS
+player_base = pygame.image.load("sprites/skin/player.png").convert_alpha()
+skin_base = pygame.image.load("sprites/skin/skin.png").convert_alpha()
+# Cuantas caras hay en sprites/skin/caras (0.png, 1.png, ...)
+total_caras = len([f for f in os.listdir("sprites/skin/caras") if f[:-4].isdigit()])
+# Skin del Jugador 2 (el Jugador 1 usa facen y colorn, igual que en "Personalizar")
+facen2, colorn2 = 1, 2
+# Estado de la partida VS
+x1, y1, x2, y2 = 100, 280, 1020, 280
+vida1, vida2 = 3, 3
+iframes1, iframes2 = 0, 0
+contador_vs = 0
+cooldown_vs = 5.0
+cooldownd_vs = cooldown_vs
+personaje1 = personaje2 = None  # imagenes de los jugadores dentro de la partida
+preview1 = preview2 = None  # imagenes grandes para la pantalla de seleccion
+mensaje_ganador = ""
+imagenes_ganador = []
+tiempo_vs = 0
 
 sliders = {
     "General": pygame.Rect(400, 180, 400, 10),
@@ -163,6 +187,117 @@ def actualizar_disparos(delta_time):
             disparos.remove(bala)
 
 
+# ----- Funciones del modo VS -----
+
+
+def armar_personaje(num_cara, num_color, escala):
+    # Junta piel + contorno + cara en una sola imagen y la escala
+    cara_base = pygame.image.load(f"sprites/skin/caras/{num_cara}.png").convert_alpha()
+    imagen = pygame.Surface(player_base.get_size(), pygame.SRCALPHA)
+    imagen.blit(change_color(skin_base, colores[num_color]), (0, 0))
+    imagen.blit(player_base, (0, 0))
+    imagen.blit(cara_base, (0, 0))
+    return escalar(imagen, escala)
+
+
+def texto_centrado(texto, fuente, centro):
+    render = fuente.render(texto, True, (0, 0, 0))
+    screen.blit(render, render.get_rect(center=centro))
+
+
+def dibujar_selector(imagen, nombre, controles, centro_x):
+    # Muestra un jugador en la pantalla VS con flechas que indican que se puede cambiar
+    gris = (120, 120, 120)
+    texto_centrado(nombre, fuentetitulo, (centro_x, 120))
+    screen.blit(imagen, imagen.get_rect(center=(centro_x, 260)))
+    # flechas arriba/abajo = color, izquierda/derecha = cara
+    pygame.draw.polygon(
+        screen, gris, [(centro_x, 155), (centro_x - 12, 170), (centro_x + 12, 170)]
+    )
+    pygame.draw.polygon(
+        screen, gris, [(centro_x, 365), (centro_x - 12, 350), (centro_x + 12, 350)]
+    )
+    pygame.draw.polygon(
+        screen,
+        gris,
+        [(centro_x - 115, 260), (centro_x - 100, 248), (centro_x - 100, 272)],
+    )
+    pygame.draw.polygon(
+        screen,
+        gris,
+        [(centro_x + 115, 260), (centro_x + 100, 248), (centro_x + 100, 272)],
+    )
+    for i, linea in enumerate(controles):
+        texto_centrado(linea, fuenteabajo, (centro_x, 395 + i * 22))
+
+
+def actualizar_disparos_vs(delta_time, hitboxes):
+    # Mueve las balas y devuelve que jugadores fueron golpeados en este frame
+    golpeados = [False] * len(hitboxes)
+    for bala in disparos[:]:
+        bala["x"] += bala["dx"] * 400 * delta_time
+        bala["y"] += bala["dy"] * 400 * delta_time
+        hitbox_bala = pygame.Rect(
+            bala["x"], bala["y"], disparo.get_width(), disparo.get_height()
+        )
+        choco = False
+        for i, caja in enumerate(hitboxes):
+            if hitbox_bala.colliderect(caja):
+                golpeados[i] = True
+                choco = True
+        if choco:
+            disparos.remove(bala)
+            continue
+        if bala["x"] < -20 or bala["x"] > 1220 or bala["y"] < -20 or bala["y"] > 660:
+            disparos.remove(bala)
+            continue
+        screen.blit(disparo, (bala["x"], bala["y"]))
+    return golpeados
+
+
+def aplicar_danio(vida, iframes, golpe, delta_time):
+    # Si el jugador no es invulnerable y fue golpeado, pierde una vida
+    if iframes > 0:
+        iframes -= delta_time
+    elif golpe:
+        vida = max(0, vida - 1)
+        iframes = duracion_iframes
+    return vida, iframes
+
+
+def dibujar_jugador(imagen, x, y, iframes, etiqueta):
+    # Parpadea mientras es invulnerable para que se note que recibio un golpe
+    if iframes > 0 and int(iframes * 10) % 2 == 0:
+        return
+    screen.blit(imagen, (x, y))
+    texto_centrado(etiqueta, fuenteabajo, (x + imagen.get_width() / 2, y - 8))
+
+
+def dibujar_vidas(vida, x, nombre):
+    for i in range(3):
+        if i < vida:
+            screen.blit(heart, (x + i * 50, 10))
+        else:
+            screen.blit(emptyheart, (x + i * 50, 10))
+    render = fuenteabajo.render(nombre, True, (0, 0, 0))
+    screen.blit(render, (x, 62))
+
+
+def iniciar_vs():
+    # Reinicia todo para empezar (o repetir) una partida VS
+    global x1, y1, x2, y2, vida1, vida2, iframes1, iframes2
+    global contador_vs, cooldown_vs, cooldownd_vs, personaje1, personaje2
+    x1, y1, x2, y2 = 100, 280, 1020, 280
+    vida1, vida2 = 3, 3
+    iframes1, iframes2 = 0, 0
+    contador_vs = 0
+    cooldown_vs = 5.0
+    cooldownd_vs = cooldown_vs
+    personaje1 = armar_personaje(facen, colorn, 5)
+    personaje2 = armar_personaje(facen2, colorn2, 5)
+    disparos.clear()
+
+
 disparo = escalar(disparo, 2)
 cara = escalar(cara, 10)
 player = escalar(player, 10)
@@ -201,8 +336,9 @@ while running:
         screen.blit(mejorpuntuacionstr, (950, 10))
         shopm = False
         play_rect = button(play, 5, 520, 100)
-        shop_rect = button(shop, 5, 520, 200)
-        exit_rect = button(exit, 5, 520, 300)
+        vs_rect = button(vs, 5, 520, 200)
+        shop_rect = button(shop, 5, 520, 300)
+        exit_rect = button(exit, 5, 520, 400)
         info_rect = button(info, 3, 5, 5)
         configuracion_rect = button(configuracion, 2.9, 55, 7)
         for event in pygame.event.get():
@@ -220,6 +356,10 @@ while running:
                         skin = escalar(skin, 0.5)
                         x, y = 0, 0
                         contador = 0
+                    elif vs_rect.collidepoint(event.pos):
+                        scene = 5
+                        preview1 = armar_personaje(facen, colorn, 10)
+                        preview2 = armar_personaje(facen2, colorn2, 10)
                     elif shop_rect.collidepoint(event.pos):
                         scene = 2
                     elif exit_rect.collidepoint(event.pos):
@@ -381,5 +521,164 @@ while running:
         dibujar_slider(sliders["General"], volumen_general, "Volumen general")
         dibujar_slider(sliders["Musica"], volumen_musica, "Musica")
         dibujar_slider(sliders["Sonidos"], volumen_sonidos, "Efectos de sonido")
+    elif scene == 5:
+        # Pantalla VS: cada jugador elige su skin antes de entrar a la partida
+        menu_rect = button(menu, 5, 5, 5)
+        texto_centrado("Elijan sus personajes", fuentetitulo, (600, 45))
+        texto_centrado("VS", fuentegrande, (600, 260))
+        dibujar_selector(preview1, "Jugador 1", [], 300)
+        dibujar_selector(
+            preview2,
+            "Jugador 2",
+            [],
+            900,
+        )
+        jugar_vs_rect = button(play, 5, 520, 470)
+        cambio1, cambio2, empezar = False, False, False
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    if menu_rect.collidepoint(event.pos):
+                        scene = 0
+                    elif jugar_vs_rect.collidepoint(event.pos):
+                        empezar = True
+            if event.type == pygame.KEYDOWN:
+                # Jugador 1: W/S color, A/D cara
+                if event.key == pygame.K_w:
+                    colorn = (colorn + 1) % len(colores)
+                    cambio1 = True
+                if event.key == pygame.K_s:
+                    colorn = (colorn - 1) % len(colores)
+                    cambio1 = True
+                if event.key == pygame.K_d:
+                    facen = (facen + 1) % total_caras
+                    cambio1 = True
+                if event.key == pygame.K_a:
+                    facen = (facen - 1) % total_caras
+                    cambio1 = True
+                # Jugador 2: flechas
+                if event.key == pygame.K_UP:
+                    colorn2 = (colorn2 + 1) % len(colores)
+                    cambio2 = True
+                if event.key == pygame.K_DOWN:
+                    colorn2 = (colorn2 - 1) % len(colores)
+                    cambio2 = True
+                if event.key == pygame.K_RIGHT:
+                    facen2 = (facen2 + 1) % total_caras
+                    cambio2 = True
+                if event.key == pygame.K_LEFT:
+                    facen2 = (facen2 - 1) % total_caras
+                    cambio2 = True
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    empezar = True
+                if event.key == pygame.K_ESCAPE:
+                    scene = 0
+        if cambio1:
+            preview1 = armar_personaje(facen, colorn, 10)
+            # Tambien se actualiza la skin que se ve en "Personalizar"
+            cara = change_face(facen)
+            skin = change_color(skinnormal, colores[colorn])
+        if cambio2:
+            preview2 = armar_personaje(facen2, colorn2, 10)
+        if empezar:
+            iniciar_vs()
+            scene = 6
+    elif scene == 6:
+        # Partida VS: Jugador 1 con WASD, Jugador 2 con flechas
+        contador_vs += delta_time
+        teclas = pygame.key.get_pressed()
+        if teclas[pygame.K_w] and y1 >= 10:
+            y1 -= 350 * delta_time
+        if teclas[pygame.K_a] and x1 >= 0:
+            x1 -= 350 * delta_time
+        if teclas[pygame.K_s] and y1 <= 540:
+            y1 += 350 * delta_time
+        if teclas[pygame.K_d] and x1 <= 1100:
+            x1 += 350 * delta_time
+        if teclas[pygame.K_UP] and y2 >= 10:
+            y2 -= 350 * delta_time
+        if teclas[pygame.K_LEFT] and x2 >= 0:
+            x2 -= 350 * delta_time
+        if teclas[pygame.K_DOWN] and y2 <= 540:
+            y2 += 350 * delta_time
+        if teclas[pygame.K_RIGHT] and x2 <= 1100:
+            x2 += 350 * delta_time
+
+        screen.blit(dragon, (500, 200))
+        hitbox1 = pygame.Rect(x1, y1, personaje1.get_width(), personaje1.get_height())
+        hitbox2 = pygame.Rect(x2, y2, personaje2.get_width(), personaje2.get_height())
+        rect_dragon = pygame.Rect(500, 200, dragon.get_width(), dragon.get_height())
+
+        # El dragon dispara cada vez mas seguido, igual que en el modo de 1 jugador
+        if cooldownd_vs <= 0:
+            disparar(5 + random.randint(1, 10))
+            cooldownd_vs = cooldown_vs
+            cooldown_vs = max(0.5, cooldown_vs - 0.5)
+        else:
+            cooldownd_vs -= delta_time
+        golpe1, golpe2 = actualizar_disparos_vs(delta_time, [hitbox1, hitbox2])
+        golpe1 = golpe1 or hitbox1.colliderect(rect_dragon)
+        golpe2 = golpe2 or hitbox2.colliderect(rect_dragon)
+        vida1, iframes1 = aplicar_danio(vida1, iframes1, golpe1, delta_time)
+        vida2, iframes2 = aplicar_danio(vida2, iframes2, golpe2, delta_time)
+
+        dibujar_jugador(personaje1, x1, y1, iframes1, "J1")
+        dibujar_jugador(personaje2, x2, y2, iframes2, "J2")
+        dibujar_vidas(vida1, 10, "Jugador 1")
+        dibujar_vidas(vida2, 1040, "Jugador 2")
+        texto_centrado(str(int(contador_vs)), fuentetitulo, (600, 20))
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    disparos.clear()
+                    scene = 5
+
+        # Fin de la partida: gana quien siga con vidas
+        if vida1 == 0 or vida2 == 0:
+            if vida1 == 0 and vida2 == 0:
+                mensaje_ganador = "Empate"
+                imagenes_ganador = [preview1, preview2]
+            elif vida2 == 0:
+                mensaje_ganador = "Gana el Jugador 1"
+                imagenes_ganador = [preview1]
+            else:
+                mensaje_ganador = "Gana el Jugador 2"
+                imagenes_ganador = [preview2]
+            tiempo_vs = int(contador_vs)
+            disparos.clear()
+            scene = 7
+    elif scene == 7:
+        # Resultado de la partida VS
+        menu_rect = button(menu, 5, 5, 5)
+        texto_centrado(mensaje_ganador, fuentegrande, (600, 90))
+        espacio = 220
+        inicio = 600 - espacio * (len(imagenes_ganador) - 1) / 2
+        for i, imagen in enumerate(imagenes_ganador):
+            screen.blit(imagen, imagen.get_rect(center=(inicio + i * espacio, 250)))
+        texto_centrado(
+            f"Duracion de la partida: {tiempo_vs} s", fuentetitulo, (600, 370)
+        )
+        revancha_rect = button(play, 5, 520, 420)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    if menu_rect.collidepoint(event.pos):
+                        scene = 0
+                    elif revancha_rect.collidepoint(event.pos):
+                        iniciar_vs()
+                        scene = 6
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    iniciar_vs()
+                    scene = 6
+                if event.key == pygame.K_ESCAPE:
+                    scene = 5
     pygame.display.flip()
 pygame.quit()
