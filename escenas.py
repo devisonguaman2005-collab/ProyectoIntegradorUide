@@ -21,4 +21,5 @@ colores = [
     (0, 240, 118),  # Esmeralda
     (135, 135, 135),  # Gris
     (158, 6, 6),  # Vino
+    (93, 193, 185),  # Turquesa
 ]
