@@ -1,46 +1,122 @@
-# client.py - JUGADOR 2 (hace de CLIENTE)
+import socket
 
-# Idea general de la conexion LAN:
-#   - El jugador 2 se une a una partida creada por el jugador 1.
-#   - Necesita el CODIGO que muestra el servidor en su pantalla.
-#   - Las dos computadoras deben estar en la misma red (mismo Wi-Fi o router).
-#   - Se comunican por sockets TCP usando el mismo puerto que el servidor (5000).
+import game_logic
 
-# 1. Datos de la conexion
-# - Definir el mismo puerto que usa el servidor (5000).
+PUERTO = 5555
 
-# 2. Pedir el codigo al jugador 2
-# - En el menu del juego, el jugador 2 escribe el codigo que le dio
-#   el jugador 1.
-# - Verificar que el codigo tenga el formato correcto. Si no, mostrar
-#   un mensaje de "codigo invalido".
+cli = {}
 
-# 3. Convertir el codigo en la direccion del servidor
-# - Hacer el proceso inverso al del servidor: transformar el codigo
-#   de vuelta a la direccion IP del jugador 1.
 
-# 4. Conectarse al servidor
-# - Crear el socket del cliente.
-# - Intentar conectarse a la IP y al puerto del servidor, con un
-#   tiempo maximo de espera.
-# - Si se conecta, avisar que la partida puede comenzar.
-# - Si falla (servidor apagado, otra red, firewall), mostrar un
-#   mensaje de error y volver al menu.
+def reiniciar_cliente():
+    cli["sock"] = None
+    cli["buffer"] = b""
+    cli["conexion"] = "desconectado"
+    cli["error"] = ""
+    cli["id"] = None
+    cli["fase"] = "lobby"
+    cli["cuenta"] = 0.0
+    cli["estado"] = None
+    cli["skins"] = None
+    cli["conectados"] = 0
+    cli["desconectado"] = False
+    cli["ultima_entrada"] = None
 
-# 5. Enviar mensajes al servidor
-# - Enviar las acciones del jugador 2 (movimientos, ataque elegido,
-#   etc.) en el mismo formato simple que usa el servidor (JSON).
-# - Enviar solo cuando el jugador haga algo.
 
-# 6. Recibir mensajes del servidor
-# - Revisar en cada vuelta del juego si el servidor envio el estado
-#   actualizado (posiciones, turno, vida, fin de partida).
-# - Hacerlo sin bloquear la pantalla.
-# - Actualizar lo que se dibuja en pantalla con esa informacion.
+reiniciar_cliente()
 
-# 7. Manejo de errores y desconexion
-# - Si el servidor se cierra o se pierde la red, detectarlo,
-#   mostrar un mensaje y volver al menu.
 
-# 8. Cerrar la conexion
-# - Al terminar la partida o salir del juego, cerrar el socket.
+def enviar(mensaje):
+    sock = cli["sock"]
+    if sock is None:
+        return
+    try:
+        sock.sendall(game_logic.codificar(mensaje))
+    except BlockingIOError:
+        pass
+    except OSError:
+        marcar_desconexion()
+
+
+def marcar_desconexion():
+    if cli["error"] == "":
+        cli["desconectado"] = True
+
+
+def conectar(ip, puerto, cara, color):
+    reiniciar_cliente()
+    try:
+        sock = socket.create_connection((ip, puerto), timeout=3)
+    except (OSError, ValueError, OverflowError):
+        cli["error"] = f"No se pudo conectar a {ip}:{puerto}"
+        return
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.setblocking(False)
+    cli["sock"] = sock
+    cli["conexion"] = "conectando"
+    enviar({"t": "hello", "cara": cara, "color": color})
+
+
+def procesar_mensaje(mensaje):
+    tipo = mensaje.get("t")
+    if tipo == "bienvenida":
+        cli["id"] = mensaje.get("id")
+        cli["conexion"] = "conectado"
+    elif tipo == "rechazo":
+        cli["error"] = mensaje.get("motivo", "Conexión rechazada")
+    elif tipo == "lobby":
+        cli["conectados"] = mensaje.get("n", 0)
+    elif tipo == "inicio":
+        cli["skins"] = mensaje.get("skins")
+        cli["fase"] = "cuenta"
+        cli["estado"] = None
+    elif tipo == "e":
+        cli["fase"] = mensaje.get("fase", cli["fase"])
+        cli["cuenta"] = mensaje.get("cuenta", 0.0)
+        cli["estado"] = mensaje.get("e")
+    elif tipo == "desconexion":
+        cli["desconectado"] = True
+
+
+def actualizar_cliente():
+    sock = cli["sock"]
+    if sock is None:
+        return
+    try:
+        datos = sock.recv(65536)
+    except BlockingIOError:
+        return
+    except OSError:
+        marcar_desconexion()
+        return
+    if datos == b"":
+        marcar_desconexion()
+        return
+    cli["buffer"] += datos
+    while b"\n" in cli["buffer"]:
+        linea, resto = cli["buffer"].split(b"\n", 1)
+        cli["buffer"] = resto
+        mensaje = game_logic.decodificar(linea)
+        if mensaje:
+            procesar_mensaje(mensaje)
+
+
+def enviar_input(up, left, down, right):
+    entrada = (up, left, down, right)
+    if cli["sock"] is None or entrada == cli["ultima_entrada"]:
+        return
+    cli["ultima_entrada"] = entrada
+    enviar({"t": "input", "up": up, "left": left, "down": down, "right": right})
+
+
+def pedir_revancha():
+    enviar({"t": "revancha"})
+
+
+def cerrar_cliente():
+    sock = cli["sock"]
+    if sock is not None:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    reiniciar_cliente()
