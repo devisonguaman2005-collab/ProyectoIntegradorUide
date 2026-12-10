@@ -78,7 +78,9 @@ musicaperder = pygame.mixer.Sound("music/OST music perder.wav")
 canal_menu = pygame.mixer.Channel(0)
 canal_tienda = pygame.mixer.Channel(1)
 canal_jefe = pygame.mixer.Channel(2)
-canal_resultado = pygame.mixer.Channel(3)
+canal_ganar = pygame.mixer.Channel(3)
+canal_perder = pygame.mixer.Channel(4)
+VOL_GANAR = 0.6
 canal_menu.play(menumusic, loops=-1)
 canal_tienda.play(shopmusic, loops=-1)
 canal_jefe.play(jefemusic, loops=-1)
@@ -104,6 +106,8 @@ app = {
     "mezcla_menu": 1.0,
     "mezcla_tienda": 0.0,
     "mezcla_jefe": 0.0,
+    "mezcla_ganar": 0.0,
+    "mezcla_perder": 0.0,
     "arrastrando": None,
     "facen": 0,
     "colorn": 0,
@@ -275,29 +279,59 @@ def suavizar(valor):
 
 def actualizar_musica(dt):
     paso = dt / 1.0
-    if app["escena"] in ("tienda", "juego", "lan_juego", "resultado"):
+    escena = app["escena"]
+    musica_resultado = None
+    if escena == "resultado":
+        musica_resultado = app["resultado"].get("musica")
+
+    if escena in ("tienda", "juego", "lan_juego", "resultado"):
         app["mezcla_menu"] = max(0.0, app["mezcla_menu"] - paso)
     else:
         app["mezcla_menu"] = min(1.0, app["mezcla_menu"] + paso)
-    if app["escena"] == "tienda":
+    if escena == "tienda":
         app["mezcla_tienda"] = min(1.0, app["mezcla_tienda"] + paso)
     else:
         app["mezcla_tienda"] = max(0.0, app["mezcla_tienda"] - paso)
-    jefe_activo = app["escena"] in ("juego", "lan_juego")
-    if app["escena"] == "resultado" and app["resultado"]["modo"] != "lan":
+
+    jefe_activo = escena in ("juego", "lan_juego")
+    if escena == "resultado" and musica_resultado is None:
         jefe_activo = True
     if jefe_activo:
         app["mezcla_jefe"] = min(1.0, app["mezcla_jefe"] + paso)
     else:
         app["mezcla_jefe"] = max(0.0, app["mezcla_jefe"] - paso)
-    v_tienda = suavizar(app["mezcla_tienda"])
-    v_jefe = suavizar(app["mezcla_jefe"])
-    v_menu = suavizar(app["mezcla_menu"])
+
+    if musica_resultado == "ganar":
+        app["mezcla_ganar"] = min(1.0, app["mezcla_ganar"] + paso)
+    else:
+        app["mezcla_ganar"] = max(0.0, app["mezcla_ganar"] - paso)
+    if musica_resultado == "perder":
+        app["mezcla_perder"] = min(1.0, app["mezcla_perder"] + paso)
+    else:
+        app["mezcla_perder"] = max(0.0, app["mezcla_perder"] - paso)
+
     base = app["volumen_musica"] * app["volumen_general"]
-    canal_menu.set_volume(v_menu * base)
-    canal_tienda.set_volume(v_tienda * base)
-    canal_jefe.set_volume(v_jefe * base)
-    canal_resultado.set_volume(base)
+    canal_menu.set_volume(suavizar(app["mezcla_menu"]) * base)
+    canal_tienda.set_volume(suavizar(app["mezcla_tienda"]) * base)
+    canal_jefe.set_volume(suavizar(app["mezcla_jefe"]) * base)
+    canal_ganar.set_volume(suavizar(app["mezcla_ganar"]) * base * VOL_GANAR)
+    canal_perder.set_volume(suavizar(app["mezcla_perder"]) * base)
+
+    if app["mezcla_ganar"] <= 0.0 and musica_resultado != "ganar":
+        canal_ganar.stop()
+    if app["mezcla_perder"] <= 0.0 and musica_resultado != "perder":
+        canal_perder.stop()
+
+
+def iniciar_musica_resultado(tipo):
+    if tipo == "ganar":
+        app["mezcla_ganar"] = 0.0
+        canal_ganar.play(musicaganar, loops=-1)
+        canal_ganar.set_volume(0.0)
+    elif tipo == "perder":
+        app["mezcla_perder"] = 0.0
+        canal_perder.play(musicaperder, loops=-1)
+        canal_perder.set_volume(0.0)
 
 
 def escena_menu(eventos):
@@ -472,6 +506,7 @@ def iniciar_local(modo):
 
 def construir_resultado(estado, previews, modo, mi_id):
     g = estado["g"]
+    musica = None
     if modo == "single":
         mensaje = "Fin del juego"
         imagenes = [previews[0]]
@@ -481,8 +516,10 @@ def construir_resultado(estado, previews, modo, mi_id):
     elif modo == "lan":
         if g == mi_id:
             mensaje = "¡Ganaste!"
+            musica = "ganar"
         else:
             mensaje = "Perdiste"
+            musica = "perder"
         imagenes = [previews[g]]
     else:
         mensaje = f"Gana el Jugador {g + 1}"
@@ -492,6 +529,7 @@ def construir_resultado(estado, previews, modo, mi_id):
         "mensaje": mensaje,
         "imagenes": imagenes,
         "tiempo": int(estado["t"]),
+        "musica": musica,
     }
 
 
@@ -572,7 +610,6 @@ def escena_resultado(eventos):
             texto_centrado("Esperando al rival...", fuentetitulo, (600, 410))
         if client.cli["fase"] in ("cuenta", "jugando"):
             app["esperando_revancha"] = False
-            canal_resultado.stop()
             app["escena"] = "lan_juego"
             return
 
@@ -595,7 +632,6 @@ def escena_resultado(eventos):
 
 
 def salir_lan():
-    canal_resultado.stop()
     client.cerrar_cliente()
     server.detener_servidor()
     app["es_host"] = False
@@ -739,10 +775,7 @@ def escena_lan_juego(eventos):
             app["modo"] = "lan"
             app["resultado"] = construir_resultado(estado, previews, "lan", mi_id)
             app["esperando_revancha"] = False
-            if estado["g"] == mi_id:
-                canal_resultado.play(musicaganar)
-            elif estado["g"] != EMPATE:
-                canal_resultado.play(musicaperder)
+            iniciar_musica_resultado(app["resultado"]["musica"])
             app["escena"] = "resultado"
             return
 
