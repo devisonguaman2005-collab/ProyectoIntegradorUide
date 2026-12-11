@@ -40,6 +40,11 @@ def escalar(imagen, escala):
 
 player_base = cargar("sprites/skin/player.png")
 skin_base = cargar("sprites/skin/skin.png")
+# Cuadros de la caminata: 0 = normal, 1 = agachado (cabeza y torso 1 pixel mas abajo)
+player_pasos = [cargar("sprites/skin/player1.png"), cargar("sprites/skin/player2.png")]
+skin_pasos = [cargar("sprites/skin/skin1.png"), cargar("sprites/skin/skin2.png")]
+FILA_PIERNAS = 12  # desde esta fila del sprite (16x16) empiezan las piernas
+PASOS_POR_SEG = 10  # cuantas veces por segundo cambia de cuadro (siempre animado)
 icon = cargar("sprites/icon.png")
 heart = cargar("sprites/heart.png")
 emptyheart = cargar("sprites/empty_heart.png")
@@ -61,6 +66,24 @@ total_caras = len([f for f in os.listdir("sprites/skin/caras") if f[:-4].isdigit
 
 disparo = escalar(disparo, 2)
 dragon = escalar(dragon, 7)
+
+# ----- Animacion del dragon (solo visual: no cambia colisiones ni el modo LAN) -----
+# Cuadros del dragon, se muestran en orden 1 -> 2 -> 3 -> 4 -> 1 ...
+dragon_cuadros = []
+for i in range(1, 5):
+    dragon_cuadros.append(escalar(cargar(f"sprites/texturas nuevas/dragon{i}.png"), 7))
+# Cuadros del aura (destello amarillo), cada aura los recorre 1 -> 2 -> 3 -> 1 ...
+# Se guardan sin escalar porque el tamano cambia en cada frame (crece y se achica)
+aura_cuadros = []
+for i in range(1, 4):
+    aura_cuadros.append(cargar(f"sprites/texturas nuevas/auradragon{i}.png"))
+CUADROS_POR_SEG_DRAGON = 5  # velocidad del aleteo
+CUADROS_POR_SEG_AURA = 10  # velocidad del destello
+CANTIDAD_AURAS = 2  # auras apiladas detras del dragon
+VUELTAS_POR_SEG_AURA = 0.25  # giro sobre su eje: una vuelta cada 4 segundos
+ESCALA_AURA_MIN = 15  # tamano mas pequeno (veces el sprite original)
+ESCALA_AURA_MAX = 25  # tamano mas grande
+PULSOS_POR_SEG_AURA = 0.50  # crece y se achica una vez cada 2 segundos
 heart = escalar(heart, 3)
 emptyheart = escalar(emptyheart, 3)
 pygame.display.set_caption("Esquiva al Dragón")
@@ -126,22 +149,40 @@ app = {
 }
 
 
-def armar_personaje(num_cara, num_color, escala):
+def armar_personaje(num_cara, num_color, escala, paso=0):
+    # paso 0 = cuadro normal, paso 1 = cuadro agachado de la caminata
     num_cara = num_cara % total_caras
     num_color = num_color % len(colores)
-    clave = (num_cara, num_color, escala)
+    clave = (num_cara, num_color, escala, paso)
     if clave in cache_personajes:
         return cache_personajes[clave]
     cara_base = cargar(f"sprites/skin/caras/{num_cara}.png")
-    piel = skin_base.copy()
+    piel = skin_pasos[paso].copy()
     piel.fill(colores[num_color], special_flags=pygame.BLEND_RGBA_MULT)
     imagen = pygame.Surface(player_base.get_size(), pygame.SRCALPHA)
     imagen.blit(piel, (0, 0))
-    imagen.blit(player_base, (0, 0))
-    imagen.blit(cara_base, (0, 0))
+    imagen.blit(player_pasos[paso], (0, 0))
+    if paso == 0:
+        imagen.blit(cara_base, (0, 0))
+    else:
+        # Al agacharse, la cabeza y el torso bajan 1 pixel pero las piernas no,
+        # asi que la cara (y lo que algunas caras pintan en el cuerpo) baja igual
+        ancho, alto = cara_base.get_size()
+        arriba = pygame.Rect(0, 0, ancho, FILA_PIERNAS)
+        abajo = pygame.Rect(0, FILA_PIERNAS, ancho, alto - FILA_PIERNAS)
+        imagen.blit(cara_base, (0, FILA_PIERNAS), abajo)
+        imagen.blit(cara_base, (0, 1), arriba)
     imagen = escalar(imagen, escala)
     cache_personajes[clave] = imagen
     return imagen
+
+
+def cuadros_personaje(num_cara, num_color, escala):
+    # Lista con los 2 cuadros de la caminata de un personaje
+    return [
+        armar_personaje(num_cara, num_color, escala, 0),
+        armar_personaje(num_cara, num_color, escala, 1),
+    ]
 
 
 def button(imagen, escala, x, y):
@@ -232,13 +273,52 @@ def dibujar_jugador(imagen, x, y, iframes, etiqueta):
         texto_centrado(etiqueta, fuenteabajo, (x + imagen.get_width() / 2, y - 8))
 
 
+def dibujar_dragon():
+    # Usa el reloj de pygame para que la animacion sea continua en todos los modos
+    t = pygame.time.get_ticks() / 1000
+    centro_x = game_logic.POS_DRAGON[0] + dragon.get_width() / 2
+    centro_y = game_logic.POS_DRAGON[1] + dragon.get_height() / 2
+
+    # 1) Auras justo detras del dragon (se dibujan primero para quedar detras),
+    #    girando sobre su propio eje y creciendo / achicandose
+    for i in range(CANTIDAD_AURAS):
+        cuadro = aura_cuadros[(int(t * CUADROS_POR_SEG_AURA) + i) % len(aura_cuadros)]
+        # Tamano: el seno va de -1 a 1, se pasa a 0..1 y luego al rango MIN..MAX.
+        # Cada aura va desfasada: cuando una esta grande, la otra esta pequena.
+        fase = i * 2 * math.pi / CANTIDAD_AURAS
+        pulso = (math.sin(t * PULSOS_POR_SEG_AURA * 2 * math.pi + fase) + 1) / 2
+        escala = ESCALA_AURA_MIN + (ESCALA_AURA_MAX - ESCALA_AURA_MIN) * pulso
+        lado = int(cuadro.get_width() * escala)
+        imagen = pygame.transform.scale(cuadro, (lado, lado))
+        # Giro: las auras pares giran en un sentido y las impares en el otro,
+        # y empiezan rotadas 45 grados entre si para que las puntas no coincidan
+        sentido = 1 if i % 2 == 0 else -1
+        angulo = sentido * t * VUELTAS_POR_SEG_AURA * 360 + i * 45
+        imagen = pygame.transform.rotate(imagen, angulo)
+        # rotate cambia el tamano de la imagen, por eso se centra con get_rect
+        screen.blit(imagen, imagen.get_rect(center=(centro_x, centro_y)))
+
+    # 2) El dragon encima, cambiando de cuadro en orden
+    cuadro = dragon_cuadros[int(t * CUADROS_POR_SEG_DRAGON) % len(dragon_cuadros)]
+    screen.blit(cuadro, game_logic.POS_DRAGON)
+
+
+def cuadro_caminata():
+    # Devuelve 0 o 1: que cuadro toca dibujar. Usa el reloj de pygame, asi que
+    # los personajes suben y bajan todo el tiempo, se muevan o no
+    t = pygame.time.get_ticks() / 1000
+    return int(t * PASOS_POR_SEG) % 2
+
+
 def dibujar_partida(estado, imagenes, etiquetas, nombres):
-    screen.blit(dragon, game_logic.POS_DRAGON)
+    dibujar_dragon()
     for bala in estado["b"]:
         screen.blit(disparo, (bala[0], bala[1]))
     for i in range(len(estado["j"])):
         x, y, vida, iframes = estado["j"][i]
-        dibujar_jugador(imagenes[i], x, y, iframes, etiquetas[i])
+        # imagenes[i] trae los 2 cuadros de la caminata del jugador i
+        cuadro = cuadro_caminata()
+        dibujar_jugador(imagenes[i][cuadro], x, y, iframes, etiquetas[i])
         if i == 0:
             dibujar_vidas(vida, 10, nombres[i])
         else:
@@ -494,12 +574,12 @@ def iniciar_local(modo):
     app["modo"] = modo
     if modo == "single":
         app["partida"] = game_logic.crear_partida(1)
-        app["imagenes"] = [armar_personaje(app["facen"], app["colorn"], 5)]
+        app["imagenes"] = [cuadros_personaje(app["facen"], app["colorn"], 5)]
     else:
         app["partida"] = game_logic.crear_partida(2)
         app["imagenes"] = [
-            armar_personaje(app["facen"], app["colorn"], 5),
-            armar_personaje(app["facen2"], app["colorn2"], 5),
+            cuadros_personaje(app["facen"], app["colorn"], 5),
+            cuadros_personaje(app["facen2"], app["colorn2"], 5),
         ]
     app["escena"] = "juego"
 
@@ -762,7 +842,7 @@ def escena_lan_juego(eventos):
         imagenes = []
         previews = []
         for cara, color in skins:
-            imagenes.append(armar_personaje(cara, color, 5))
+            imagenes.append(cuadros_personaje(cara, color, 5))
             previews.append(armar_personaje(cara, color, 10))
         etiquetas = ["J1", "J2"]
         etiquetas[mi_id] = etiquetas[mi_id] + " (tú)"
