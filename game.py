@@ -16,6 +16,9 @@ screen = pygame.display.set_mode((ANCHO, ALTO))
 fuentetitulo = pygame.font.Font(None, 30)
 fuenteabajo = pygame.font.Font(None, 20)
 fuentegrande = pygame.font.Font(None, 70)
+fuentemodos = pygame.font.Font(None, 50)  # titulo de la pantalla de modos
+fuenteseleccion = pygame.font.Font(None, 42)  # titulo "Elijan sus personajes" (VS)
+fuentedescripcion = pygame.font.Font(None, 28)  # textos al lado de los botones de modo
 
 
 def cargar(ruta, convertir=True):
@@ -45,7 +48,8 @@ player_pasos = [cargar("sprites/skin/player1.png"), cargar("sprites/skin/player2
 skin_pasos = [cargar("sprites/skin/skin1.png"), cargar("sprites/skin/skin2.png")]
 FILA_PIERNAS = 12  # desde esta fila del sprite (16x16) empiezan las piernas
 PASOS_POR_SEG = 10  # cuantas veces por segundo cambia de cuadro (siempre animado)
-icon = cargar("sprites/icon.png")
+# Icono de la ventana: el primer cuadro del dragon (32x32)
+icon = cargar("sprites/texturas nuevas/dragon1.png")
 heart = cargar("sprites/heart.png")
 emptyheart = cargar("sprites/empty_heart.png")
 disparo = cargar("sprites/disparo.png")
@@ -57,15 +61,98 @@ img_play = cargar("sprites/play.png", False)
 img_exit = cargar("sprites/exit.png", False)
 img_menu = cargar("sprites/menu.png", False)
 img_vs = cargar("sprites/vs.png", False)
+# Titulo "ESQUIVA AL DRAGON" (pixel art de 116x33 con la paleta del dragon)
+TITULO_ESCALA = 7  # tamano del titulo (7 = 812x231 px)
+TITULO_Y = 30  # distancia del titulo al borde de arriba
+BOTONES_Y = 290  # altura del primer boton del menu (los otros van 100 px mas abajo)
+MODOS_Y = 280  # altura del primer boton en la pantalla de modos de juego
+TIENDA_ESCALA = 20  # tamano del personaje en la tienda (20 = 320x320 px)
+FLECHA_TIENDA_ANCHO = 15  # media base de las flechitas de la tienda (en el VS es 12)
+FLECHA_TIENDA_LARGO = 20  # largo de las flechitas de la tienda (en el VS es 15)
+SELECCION_ESCALA = 16  # tamano de los personajes al elegir skins en VS (16 = 256 px)
+SELECCION_CENTRO_Y = 300  # altura del centro de los personajes en esa pantalla
+FLECHA_VS_ANCHO = 15  # media base de las flechitas al elegir skins en VS
+FLECHA_VS_LARGO = 20  # largo de las flechitas al elegir skins en VS
+LAN_BOTON_ESCALA = (
+    3  # tamano de los botones Crear partida / Unirse / Cancelar (3 = 219x48 px)
+)
+LAN_PERSONAJE_ESCALA = 18  # tamano del personaje en la pantalla LAN (18 = 288 px)
+LAN_Y = 245  # altura del boton Crear partida (lo de abajo se mueve con el)
+RESULTADO_ESCALA = 18  # tamano del personaje al terminar la partida (15 = 240 px)
+TIENDA_CENTRO = (615, 335)  # centro del papel del pergamino en fondotienda
+titulo = escalar(cargar("sprites/titulo.png"), TITULO_ESCALA)
 img_single = cargar_opcional("sprites/singleplayer.png")
 if img_single is None:
     img_single = img_play
 img_lan = cargar("sprites/lan.png", False)
+# Botones de la pantalla LAN (73x16, mismo estilo pixel art que play/shop/exit)
+img_crear = cargar("sprites/crear.png", False)
+img_unirse = cargar("sprites/unirse.png", False)
+img_cancelar = cargar("sprites/cancelar.png", False)
 
 total_caras = len([f for f in os.listdir("sprites/skin/caras") if f[:-4].isdigit()])
 
 disparo = escalar(disparo, 2)
 dragon = escalar(dragon, 7)
+
+
+# ----- Fondos de pantalla -----
+def fondo_pantalla(imagen, recortar_abajo=False):
+    # Escala el sprite por un numero entero (asi los pixeles se ven parejos) hasta
+    # cubrir toda la ventana. Si sobra imagen, recorta los lados y la parte de
+    # arriba, o la de abajo si recortar_abajo es True.
+    # Los fondos de 240x128 entran exactos (x5); fondoatras (128x88) se escala x10.
+    escala = math.ceil(max(ANCHO / imagen.get_width(), ALTO / imagen.get_height()))
+    grande = escalar(imagen, escala)
+    resultado = pygame.Surface((ANCHO, ALTO))
+    resultado.fill((0, 0, 0))  # por si el sprite tiene pixeles transparentes
+    x = (ANCHO - grande.get_width()) // 2
+    if recortar_abajo:
+        y = 0
+    else:
+        y = ALTO - grande.get_height()
+    resultado.blit(grande, (x, y))
+    return resultado
+
+
+def fondo_con_puerta(pared, atras):
+    # "fondo" tiene una puerta en arco transparente: detras se pone "fondoatras"
+    # (el tesoro), centrado y apoyado en el borde de abajo, para verlo por la puerta
+    imagen = pygame.Surface(pared.get_size())
+    imagen.fill((0, 0, 0))
+    x = (pared.get_width() - atras.get_width()) // 2
+    y = pared.get_height() - atras.get_height()
+    imagen.blit(atras, (x, y))
+    imagen.blit(pared, (0, 0))
+    return imagen
+
+
+fondo_dragon = fondo_pantalla(cargar("sprites/fondos/fondodragon.png"))
+fondo_extras = fondo_pantalla(cargar("sprites/fondos/fondoextras.png"))
+fondo_tienda = fondo_pantalla(cargar("sprites/fondos/fondotienda.png"))
+# En la pantalla principal se deja ver el cielo negro de arriba (ahi va el titulo)
+fondo_atras = fondo_pantalla(
+    cargar("sprites/fondos/fondoatras.png"), recortar_abajo=True
+)
+fondo_modos = fondo_pantalla(
+    fondo_con_puerta(
+        cargar("sprites/fondos/fondo.png"), cargar("sprites/fondos/fondoatras.png")
+    )
+)
+# Que fondo lleva cada escena. Las que no aparecen aqui siguen con fondo blanco.
+FONDOS_POR_ESCENA = {
+    "menu": fondo_atras,  # pantalla principal
+    "modos": fondo_modos,  # seleccion de modo de juego
+    "seleccion": fondo_modos,  # elegir skins en VS (mismo fondo que modos)
+    "lan_menu": fondo_modos,  # pantalla LAN (mismo fondo que modos)
+    "lan_espera": fondo_modos,  # esperando al otro jugador (crear/unirse a partida)
+    "tienda": fondo_tienda,  # shop
+    "juego": fondo_dragon,  # partida de 1 jugador y VS local
+    "lan_juego": fondo_dragon,  # partida LAN
+    "config": fondo_extras,  # pantalla de volumen
+    "info": fondo_extras,  # pantalla de informacion
+    "resultado": fondo_extras,  # fin de la partida (1 jugador, VS y LAN)
+}
 
 # ----- Animacion del dragon (solo visual: no cambia colisiones ni el modo LAN) -----
 # Cuadros del dragon, se muestran en orden 1 -> 2 -> 3 -> 4 -> 1 ...
@@ -111,11 +198,19 @@ canal_menu.set_volume(1.0)
 canal_tienda.set_volume(0.0)
 canal_jefe.set_volume(0.0)
 
-sliders = {
-    "General": pygame.Rect(400, 180, 400, 10),
-    "Musica": pygame.Rect(400, 280, 400, 10),
-    "Sonidos": pygame.Rect(400, 380, 400, 10),
-}
+# Barras de volumen centradas en la pantalla (en x y en y)
+SLIDER_ANCHO = 600
+SLIDER_ALTO = 18
+SLIDER_SEPARACION = 150  # distancia vertical entre una barra y la siguiente
+sliders = {}
+for i, nombre_slider in enumerate(["General", "Musica", "Sonidos"]):
+    centro_y = ALTO // 2 + (i - 1) * SLIDER_SEPARACION
+    sliders[nombre_slider] = pygame.Rect(
+        ANCHO // 2 - SLIDER_ANCHO // 2,
+        centro_y - SLIDER_ALTO // 2,
+        SLIDER_ANCHO,
+        SLIDER_ALTO,
+    )
 
 cache_personajes = {}
 
@@ -191,8 +286,28 @@ def button(imagen, escala, x, y):
     return pygame.Rect(x, y, imagen.get_width(), imagen.get_height())
 
 
+def render_texto(texto, fuente, color=(0, 0, 0)):
+    # En las escenas con fondo oscuro el texto lleva un borde negro para que se
+    # pueda leer; ademas el texto negro se cambia a blanco. En el resto de
+    # escenas se dibuja como siempre.
+    if app["escena"] not in FONDOS_POR_ESCENA:
+        return fuente.render(texto, True, color)
+    if color == (0, 0, 0):
+        color = (255, 255, 255)
+    borde = fuente.render(texto, True, (0, 0, 0))
+    letras = fuente.render(texto, True, color)
+    resultado = pygame.Surface(
+        (letras.get_width() + 2, letras.get_height() + 2), pygame.SRCALPHA
+    )
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            resultado.blit(borde, (1 + dx, 1 + dy))
+    resultado.blit(letras, (1, 1))
+    return resultado
+
+
 def texto_centrado(texto, fuente, centro, color=(0, 0, 0)):
-    render = fuente.render(texto, True, color)
+    render = render_texto(texto, fuente, color)
     screen.blit(render, render.get_rect(center=centro))
 
 
@@ -216,14 +331,18 @@ def mostrar_informacion(datos):
 
 
 def dibujar_slider(rect, volumen, nombre):
-    texto_centrado(nombre, fuentetitulo, (600, rect.y - 30))
-    pygame.draw.rect(screen, (150, 150, 150), rect, border_radius=5)
+    texto_centrado(nombre, fuenteseleccion, (rect.centerx, rect.centery - 45))
+    pygame.draw.rect(screen, (150, 150, 150), rect, border_radius=8)
     ancho = int(rect.width * volumen)
     pygame.draw.rect(
-        screen, (100, 50, 255), (rect.x, rect.y, ancho, rect.height), border_radius=5
+        screen, (100, 50, 255), (rect.x, rect.y, ancho, rect.height), border_radius=8
     )
-    pygame.draw.circle(screen, (0, 0, 0), (rect.x + ancho, rect.centery), 12)
-    texto_centrado(f"{int(volumen * 100)}%", fuenteabajo, (600, rect.y + 30))
+    # borde negro para que la barra se distinga sobre el fondo de ladrillos
+    pygame.draw.rect(screen, (0, 0, 0), rect, 3, border_radius=8)
+    pygame.draw.circle(screen, (0, 0, 0), (rect.x + ancho, rect.centery), 18)
+    texto_centrado(
+        f"{int(volumen * 100)}%", fuentedescripcion, (rect.centerx, rect.centery + 42)
+    )
 
 
 def actualizar_slider(rect, mouse_x):
@@ -231,28 +350,46 @@ def actualizar_slider(rect, mouse_x):
     return (x_limitado - rect.left) / rect.width
 
 
-def dibujar_selector(imagen, nombre, controles, centro_x):
+def dibujar_flechas(cx, cy, dist_x, dist_y, ancho=12, largo=15):
+    # Flechitas grises alrededor de un personaje: arriba/abajo = color,
+    # izquierda/derecha = cara. dist_x y dist_y = distancia del centro a la punta.
+    # ancho = media base de la flecha, largo = de la punta a la base.
     gris = (120, 120, 120)
-    texto_centrado(nombre, fuentetitulo, (centro_x, 120))
-    screen.blit(imagen, imagen.get_rect(center=(centro_x, 260)))
-    pygame.draw.polygon(
-        screen, gris, [(centro_x, 155), (centro_x - 12, 170), (centro_x + 12, 170)]
-    )
-    pygame.draw.polygon(
-        screen, gris, [(centro_x, 365), (centro_x - 12, 350), (centro_x + 12, 350)]
-    )
-    pygame.draw.polygon(
-        screen,
-        gris,
-        [(centro_x - 115, 260), (centro_x - 100, 248), (centro_x - 100, 272)],
-    )
-    pygame.draw.polygon(
-        screen,
-        gris,
-        [(centro_x + 115, 260), (centro_x + 100, 248), (centro_x + 100, 272)],
+    puntas = [
+        # (punta, direccion hacia la base)
+        ((cx, cy - dist_y), (0, 1)),  # arriba
+        ((cx, cy + dist_y), (0, -1)),  # abajo
+        ((cx - dist_x, cy), (1, 0)),  # izquierda
+        ((cx + dist_x, cy), (-1, 0)),  # derecha
+    ]
+    for (px, py), (dx, dy) in puntas:
+        bx, by = px + dx * largo, py + dy * largo  # centro de la base
+        pygame.draw.polygon(
+            screen,
+            gris,
+            [
+                (px, py),
+                (bx + dy * ancho, by + dx * ancho),
+                (bx - dy * ancho, by - dx * ancho),
+            ],
+        )
+
+
+def dibujar_selector(imagen, nombre, controles, centro_x):
+    centro_y = SELECCION_CENTRO_Y
+    texto_centrado(nombre, fuentetitulo, (centro_x, 105))
+    screen.blit(imagen, imagen.get_rect(center=(centro_x, centro_y)))
+    # flechas separadas 8 px del personaje, igual que en la tienda
+    dibujar_flechas(
+        centro_x,
+        centro_y,
+        imagen.get_width() // 2 + 8 + FLECHA_VS_LARGO,
+        imagen.get_height() // 2 + 8 + FLECHA_VS_LARGO,
+        FLECHA_VS_ANCHO,
+        FLECHA_VS_LARGO,
     )
     for i in range(len(controles)):
-        texto_centrado(controles[i], fuenteabajo, (centro_x, 395 + i * 22))
+        texto_centrado(controles[i], fuenteabajo, (centro_x, 490 + i * 24))
 
 
 def dibujar_vidas(vida, x, nombre):
@@ -262,7 +399,7 @@ def dibujar_vidas(vida, x, nombre):
         else:
             screen.blit(emptyheart, (x + i * 50, 10))
     if nombre != "":
-        screen.blit(fuenteabajo.render(nombre, True, (0, 0, 0)), (x, 62))
+        screen.blit(render_texto(nombre, fuenteabajo), (x, 62))
 
 
 def dibujar_jugador(imagen, x, y, iframes, etiqueta):
@@ -416,10 +553,13 @@ def iniciar_musica_resultado(tipo):
 
 def escena_menu(eventos):
     texto = f"Mejor Puntuación: {app['mejorpuntuacion']}"
-    screen.blit(fuentetitulo.render(texto, True, (0, 0, 0)), (950, 10))
-    play_rect = button(img_play, 5, 520, 100)
-    shop_rect = button(img_shop, 5, 520, 200)
-    exit_rect = button(img_exit, 5, 520, 300)
+    screen.blit(render_texto(texto, fuentetitulo), (950, 10))
+    # Titulo centrado arriba, sobre el cielo negro del fondo
+    screen.blit(titulo, titulo.get_rect(midtop=(ANCHO // 2, TITULO_Y)))
+    # Botones debajo del titulo
+    play_rect = button(img_play, 5, 520, BOTONES_Y)
+    shop_rect = button(img_shop, 5, 520, BOTONES_Y + 100)
+    exit_rect = button(img_exit, 5, 520, BOTONES_Y + 200)
     info_rect = button(info, 3, 5, 5)
     config_rect = button(configuracion, 2.9, 55, 7)
     for ev in eventos:
@@ -438,19 +578,20 @@ def escena_menu(eventos):
 
 def escena_modos(eventos):
     menu_rect = button(img_menu, 5, 5, 5)
-    texto_centrado("Elige un modo de juego", fuentetitulo, (600, 60))
-    single_rect = button(img_single, 5, 520, 100)
-    vs_rect = button(img_vs, 5, 520, 200)
-    lan_rect = button(img_lan, 5, 520, 300)
+    texto_centrado("Elige un modo de juego", fuentemodos, (600, 130))
+    # Botones dentro de la puerta del fondo (el arco empieza en y = 210)
+    single_rect = button(img_single, 5, 520, MODOS_Y)
+    vs_rect = button(img_vs, 5, 520, MODOS_Y + 100)
+    lan_rect = button(img_lan, 5, 520, MODOS_Y + 200)
     x_texto = 520 + BTN_W + 25
     rects = [single_rect, vs_rect, lan_rect]
     textos = [
-        "Singleplayer: un jugador",
-        "VS: dos jugadores en este PC",
-        "LAN: dos jugadores en red (por IP)",
+        "Un jugador",
+        "Dos jugadores en este PC",
+        "Dos jugadores en red (por IP)",
     ]
     for i in range(3):
-        render = fuenteabajo.render(textos[i], True, (0, 0, 0))
+        render = render_texto(textos[i], fuentedescripcion)
         screen.blit(render, render.get_rect(midleft=(x_texto, rects[i].centery)))
     for ev in eventos:
         if clic(ev):
@@ -469,7 +610,18 @@ def escena_modos(eventos):
 
 def escena_tienda(eventos):
     menu_rect = button(img_menu, 5, 5, 5)
-    screen.blit(armar_personaje(app["facen"], app["colorn"], 10), (520, 200))
+    # Personaje centrado sobre el papel del pergamino de fondotienda
+    personaje = armar_personaje(app["facen"], app["colorn"], TIENDA_ESCALA)
+    screen.blit(personaje, personaje.get_rect(center=TIENDA_CENTRO))
+    # Flechas mas grandes que en el VS, separadas 8 px del personaje
+    dibujar_flechas(
+        TIENDA_CENTRO[0],
+        TIENDA_CENTRO[1],
+        personaje.get_width() // 2 + 8 + FLECHA_TIENDA_LARGO,
+        personaje.get_height() // 2 + 8 + FLECHA_TIENDA_LARGO,
+        FLECHA_TIENDA_ANCHO,
+        FLECHA_TIENDA_LARGO,
+    )
     texto_centrado(
         "Izquierda/Derecha: cara    Arriba/Abajo: color", fuenteabajo, (600, 560)
     )
@@ -503,7 +655,7 @@ def escena_config(eventos):
             if menu_rect.collidepoint(ev.pos):
                 app["escena"] = "menu"
             for nombre, rect in sliders.items():
-                if rect.inflate(20, 20).collidepoint(ev.pos):
+                if rect.inflate(40, 30).collidepoint(ev.pos):
                     app["arrastrando"] = nombre
                     break
         elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
@@ -525,16 +677,16 @@ def escena_config(eventos):
 
 def escena_seleccion(eventos):
     menu_rect = button(img_menu, 5, 5, 5)
-    texto_centrado("Elijan sus personajes", fuentetitulo, (600, 45))
+    texto_centrado("Elijan sus personajes", fuenteseleccion, (600, 75))
     texto_centrado("VS", fuentegrande, (600, 260))
     dibujar_selector(
-        armar_personaje(app["facen"], app["colorn"], 10),
+        armar_personaje(app["facen"], app["colorn"], SELECCION_ESCALA),
         "Jugador 1",
         ["W/S: color", "A/D: cara"],
         300,
     )
     dibujar_selector(
-        armar_personaje(app["facen2"], app["colorn2"], 10),
+        armar_personaje(app["facen2"], app["colorn2"], SELECCION_ESCALA),
         "Jugador 2",
         ["Flechas arriba/abajo: color", "Flechas izquierda/derecha: cara"],
         900,
@@ -643,9 +795,11 @@ def escena_juego(eventos):
             return
 
     if estado["fin"]:
-        previews = [armar_personaje(app["facen"], app["colorn"], 10)]
+        previews = [armar_personaje(app["facen"], app["colorn"], RESULTADO_ESCALA)]
         if app["modo"] == "vs":
-            previews.append(armar_personaje(app["facen2"], app["colorn2"], 10))
+            previews.append(
+                armar_personaje(app["facen2"], app["colorn2"], RESULTADO_ESCALA)
+            )
         app["resultado"] = construir_resultado(estado, previews, app["modo"], None)
         app["escena"] = "resultado"
 
@@ -667,18 +821,24 @@ def volver_al_menu():
 def escena_resultado(eventos):
     r = app["resultado"]
     menu_rect = button(img_menu, 5, 5, 5)
-    texto_centrado(r["mensaje"], fuentegrande, (600, 90))
-    espacio = 220
-    inicio = 600 - espacio * (len(r["imagenes"]) - 1) / 2
+    texto_centrado(r["mensaje"], fuentegrande, (600, 75))
+    # Personaje(s) centrados en la pantalla; en un empate van lado a lado
+    espacio = r["imagenes"][0].get_width() + 60
+    inicio = ANCHO / 2 - espacio * (len(r["imagenes"]) - 1) / 2
     for i in range(len(r["imagenes"])):
         imagen = r["imagenes"][i]
-        screen.blit(imagen, imagen.get_rect(center=(inicio + i * espacio, 250)))
-    texto_centrado(f"Duracion de la partida: {r['tiempo']} s", fuentetitulo, (600, 370))
+        screen.blit(imagen, imagen.get_rect(center=(inicio + i * espacio, ALTO // 2)))
+    abajo = ALTO // 2 + r["imagenes"][0].get_height() // 2
+    texto_centrado(
+        f"Duracion de la partida: {r['tiempo']} s", fuentetitulo, (600, abajo + 25)
+    )
     if r["modo"] == "single":
         texto_centrado(
-            f"Mejor puntuación: {app['mejorpuntuacion']}", fuentetitulo, (600, 395)
+            f"Mejor puntuación: {app['mejorpuntuacion']}",
+            fuentetitulo,
+            (600, abajo + 52),
         )
-    revancha_rect = button(img_play, 5, 520, 420)
+    revancha_rect = button(img_play, 5, 520, abajo + 72)
 
     if r["modo"] == "lan":
         if client.cli["error"] != "" or client.cli["desconectado"]:
@@ -687,7 +847,7 @@ def escena_resultado(eventos):
             app["escena"] = "lan_menu"
             return
         if app["esperando_revancha"]:
-            texto_centrado("Esperando al rival...", fuentetitulo, (600, 410))
+            texto_centrado("Esperando al rival...", fuentetitulo, (600, 160))
         if client.cli["fase"] in ("cuenta", "jugando"):
             app["esperando_revancha"] = False
             app["escena"] = "lan_juego"
@@ -755,11 +915,17 @@ def unirse_partida_lan():
 
 def escena_lan_menu(eventos):
     menu_rect = button(img_menu, 5, 5, 5)
-    texto_centrado("Modo LAN", fuentegrande, (600, 60))
-    crear_rect = boton_texto("Crear partida", pygame.Rect(450, 120, 300, 60))
-    texto_centrado("o únete a la partida de otro jugador", fuentetitulo, (600, 225))
-    texto_centrado("IP del anfitrión (ej. 192.168.1.20)", fuenteabajo, (600, 258))
-    caja = pygame.Rect(450, 275, 300, 45)
+    texto_centrado("Modo LAN", fuentegrande, (600, 110))
+    # Botones pixel art de 73x16 escalados por LAN_BOTON_ESCALA, centrados en x
+    ancho_boton = img_crear.get_width() * LAN_BOTON_ESCALA
+    x_boton = ANCHO // 2 - ancho_boton // 2
+    # Todo desde "Crear partida" hacia abajo se ubica respecto a LAN_Y,
+    # que deja el boton al nivel de la puerta del fondo
+    y = LAN_Y
+    crear_rect = button(img_crear, LAN_BOTON_ESCALA, x_boton, y)
+    texto_centrado("Únete a una partida", fuentetitulo, (600, y + 105))
+    texto_centrado("IP del anfitrión (ej. 192.168.1.20)", fuenteabajo, (600, y + 135))
+    caja = pygame.Rect(x_boton, y + 155, ancho_boton, 45)
     pygame.draw.rect(screen, (255, 255, 255), caja)
     pygame.draw.rect(screen, (0, 0, 0), caja, 2)
     cursor = ""
@@ -767,13 +933,14 @@ def escena_lan_menu(eventos):
         cursor = "|"
     texto_ip = fuentetitulo.render(app["ip_texto"] + cursor, True, (0, 0, 0))
     screen.blit(texto_ip, (caja.x + 10, caja.y + 14))
-    unirse_rect = boton_texto("Unirse", pygame.Rect(450, 345, 300, 60))
+    unirse_rect = button(img_unirse, LAN_BOTON_ESCALA, x_boton, y + 220)
     if app["mensaje_lan"] != "":
-        texto_centrado(app["mensaje_lan"], fuentetitulo, (600, 440), (200, 30, 30))
-    personaje = armar_personaje(app["facen"], app["colorn"], 5)
-    screen.blit(personaje, personaje.get_rect(center=(1000, 250)))
-    texto_centrado("Tu personaje", fuentetitulo, (1000, 330))
-    texto_centrado("(cámbialo en la tienda)", fuenteabajo, (1000, 352))
+        texto_centrado(app["mensaje_lan"], fuentetitulo, (600, y + 305), (255, 80, 80))
+    personaje = armar_personaje(app["facen"], app["colorn"], LAN_PERSONAJE_ESCALA)
+    screen.blit(personaje, personaje.get_rect(center=(1000, 300)))
+    abajo_personaje = 300 + personaje.get_height() // 2
+    texto_centrado("Tu personaje", fuentetitulo, (1000, abajo_personaje + 25))
+    texto_centrado("(cámbialo en la tienda)", fuenteabajo, (1000, abajo_personaje + 50))
 
     for ev in eventos:
         if clic(ev):
@@ -805,10 +972,14 @@ def escena_lan_espera(eventos):
         app["escena"] = "lan_juego"
         return
 
-    cancelar_rect = boton_texto("Cancelar", pygame.Rect(450, 460, 300, 60))
+    # Boton pixel art, mismo tamano que Crear partida / Unirse
+    ancho_boton = img_cancelar.get_width() * LAN_BOTON_ESCALA
+    cancelar_rect = button(
+        img_cancelar, LAN_BOTON_ESCALA, ANCHO // 2 - ancho_boton // 2, 460
+    )
     if app["es_host"]:
         texto_centrado("Esperando al otro jugador...", fuentegrande, (600, 150))
-        texto_centrado("Dile que se una con esta IP:", fuentetitulo, (600, 260))
+        texto_centrado("IP para unirse:", fuentetitulo, (600, 260))
         texto_centrado(app["ip_local"], fuentegrande, (600, 320))
         texto_centrado(f"Puerto {server.PUERTO}", fuentetitulo, (600, 380))
     else:
@@ -843,7 +1014,7 @@ def escena_lan_juego(eventos):
         previews = []
         for cara, color in skins:
             imagenes.append(cuadros_personaje(cara, color, 5))
-            previews.append(armar_personaje(cara, color, 10))
+            previews.append(armar_personaje(cara, color, RESULTADO_ESCALA))
         etiquetas = ["J1", "J2"]
         etiquetas[mi_id] = etiquetas[mi_id] + " (tú)"
         dibujar_partida(estado, imagenes, etiquetas, ["Jugador 1", "Jugador 2"])
@@ -878,9 +1049,12 @@ def main():
         server.actualizar_servidor(app["dt"])
         client.actualizar_cliente()
         actualizar_musica(app["dt"])
-        screen.fill((255, 255, 255))
-
         escena = app["escena"]
+        if escena in FONDOS_POR_ESCENA:
+            screen.blit(FONDOS_POR_ESCENA[escena], (0, 0))
+        else:
+            screen.fill((255, 255, 255))
+
         if escena == "menu":
             escena_menu(eventos)
         elif escena == "modos":

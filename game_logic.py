@@ -70,8 +70,9 @@ def crear_partida(n_jugadores):
 
 
 def reiniciar_partida(partida):
+    # En solitario el jugador empieza en el mismo lugar que el Jugador 1 del VS
     if partida["n"] == 1:
-        inicios = [(0, MARGEN_SUPERIOR)]
+        inicios = [(100, 280)]
     else:
         inicios = [(100, 280), (1020, 280)]
     jugadores = []
