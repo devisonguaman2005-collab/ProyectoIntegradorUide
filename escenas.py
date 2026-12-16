@@ -3,7 +3,7 @@ informacion = {
     "DESARROLLO": "Programado en Python utilizando Pygame. Incluye movimiento, colisiones, sistema de vidas, invulnerabilidad temporal y personalizacion de personajes.",
     "CREDITOS": "La banda sonora fue compuesta desde cero por Matias Tirira utilizando Ableton Live. Todos los sprites, personajes, pixel arts y elementos de interfaz fueron creados en LibreSprite.",
     "MODOS DE JUEGO": "Multijugador local: dos jugadores comparten un ordenador. Multijugador LAN: dos jugadores se conectan mediante una red local.",
-    "CONTROLES": "Jugador 1: W, A, S, D para moverse y F para utilizar su habilidad.Jugador 2 (local): flechas para moverse y ESPACIO para utilizar su habilidad.",
+    "CONTROLES": "Jugador 1: W, A, S, D para moverse. Jugador 2 (local): flechas para moverse.",
     "TIENDA": "Personaliza tu personaje cambiando el color de su piel y seleccionando diferentes rostros mediante las flechas del teclado.",
     "ESTADO DEL PROYECTO": "Esquiva al Dragon continua en desarrollo. Su version actual incorpora las funcionalidades principales establecidas para el proyecto integrador.",
 }

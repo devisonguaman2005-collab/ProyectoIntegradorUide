@@ -3,10 +3,11 @@ import os
 
 import pygame
 
-import client
 import escenas
 import game_logic
 import server
+import client
+
 from game_logic import ALTO, ANCHO, EMPATE
 
 pygame.init()
@@ -26,13 +27,6 @@ def cargar(ruta, convertir=True):
     if convertir:
         imagen = imagen.convert_alpha()
     return imagen
-
-
-def cargar_opcional(ruta):
-    try:
-        return cargar(ruta)
-    except (FileNotFoundError, pygame.error):
-        return None
 
 
 def escalar(imagen, escala):
@@ -81,9 +75,8 @@ LAN_Y = 245  # altura del boton Crear partida (lo de abajo se mueve con el)
 RESULTADO_ESCALA = 18  # tamano del personaje al terminar la partida (15 = 240 px)
 TIENDA_CENTRO = (615, 335)  # centro del papel del pergamino en fondotienda
 titulo = escalar(cargar("sprites/titulo.png"), TITULO_ESCALA)
-img_single = cargar_opcional("sprites/singleplayer.png")
-if img_single is None:
-    img_single = img_play
+
+img_single = img_play
 img_lan = cargar("sprites/lan.png", False)
 # Botones de la pantalla LAN (73x16, mismo estilo pixel art que play/shop/exit)
 img_crear = cargar("sprites/crear.png", False)
@@ -96,16 +89,12 @@ disparo = escalar(disparo, 2)
 dragon = escalar(dragon, 7)
 
 
-# ----- Fondos de pantalla -----
+# Fondos de pantalla
 def fondo_pantalla(imagen, recortar_abajo=False):
-    # Escala el sprite por un numero entero (asi los pixeles se ven parejos) hasta
-    # cubrir toda la ventana. Si sobra imagen, recorta los lados y la parte de
-    # arriba, o la de abajo si recortar_abajo es True.
-    # Los fondos de 240x128 entran exactos (x5); fondoatras (128x88) se escala x10.
     escala = math.ceil(max(ANCHO / imagen.get_width(), ALTO / imagen.get_height()))
     grande = escalar(imagen, escala)
     resultado = pygame.Surface((ANCHO, ALTO))
-    resultado.fill((0, 0, 0))  # por si el sprite tiene pixeles transparentes
+    resultado.fill((0, 0, 0))
     x = (ANCHO - grande.get_width()) // 2
     if recortar_abajo:
         y = 0
@@ -116,8 +105,6 @@ def fondo_pantalla(imagen, recortar_abajo=False):
 
 
 def fondo_con_puerta(pared, atras):
-    # "fondo" tiene una puerta en arco transparente: detras se pone "fondoatras"
-    # (el tesoro), centrado y apoyado en el borde de abajo, para verlo por la puerta
     imagen = pygame.Surface(pared.get_size())
     imagen.fill((0, 0, 0))
     x = (pared.get_width() - atras.get_width()) // 2
@@ -143,9 +130,9 @@ fondo_modos = fondo_pantalla(
 FONDOS_POR_ESCENA = {
     "menu": fondo_atras,  # pantalla principal
     "modos": fondo_modos,  # seleccion de modo de juego
-    "seleccion": fondo_modos,  # elegir skins en VS (mismo fondo que modos)
-    "lan_menu": fondo_modos,  # pantalla LAN (mismo fondo que modos)
-    "lan_espera": fondo_modos,  # esperando al otro jugador (crear/unirse a partida)
+    "seleccion": fondo_modos,  # elegir skins en VS
+    "lan_menu": fondo_modos,  # pantalla LAN
+    "lan_espera": fondo_modos,  # esperando al otro jugador
     "tienda": fondo_tienda,  # shop
     "juego": fondo_dragon,  # partida de 1 jugador y VS local
     "lan_juego": fondo_dragon,  # partida LAN
@@ -154,13 +141,11 @@ FONDOS_POR_ESCENA = {
     "resultado": fondo_extras,  # fin de la partida (1 jugador, VS y LAN)
 }
 
-# ----- Animacion del dragon (solo visual: no cambia colisiones ni el modo LAN) -----
-# Cuadros del dragon, se muestran en orden 1 -> 2 -> 3 -> 4 -> 1 ...
+# Animacion del dragon
 dragon_cuadros = []
 for i in range(1, 5):
     dragon_cuadros.append(escalar(cargar(f"sprites/texturas nuevas/dragon{i}.png"), 7))
-# Cuadros del aura (destello amarillo), cada aura los recorre 1 -> 2 -> 3 -> 1 ...
-# Se guardan sin escalar porque el tamano cambia en cada frame (crece y se achica)
+# Se guardan sin escalar porque el tamano cambia en cada frame
 aura_cuadros = []
 for i in range(1, 4):
     aura_cuadros.append(cargar(f"sprites/texturas nuevas/auradragon{i}.png"))
@@ -237,7 +222,7 @@ app = {
     "mejorpuntuacion": 0,
     "resultado": None,
     "es_host": False,
-    "ip_texto": "127.0.0.1",
+    "ip_texto": "192.168.1.20",
     "mensaje_lan": "",
     "esperando_revancha": False,
     "ip_local": server.obtener_ip_local(),
@@ -287,9 +272,7 @@ def button(imagen, escala, x, y):
 
 
 def render_texto(texto, fuente, color=(0, 0, 0)):
-    # En las escenas con fondo oscuro el texto lleva un borde negro para que se
-    # pueda leer; ademas el texto negro se cambia a blanco. En el resto de
-    # escenas se dibuja como siempre.
+    # El texto lleva un borde negro para que se pueda leer; ademas el texto negro se cambia a blanco.
     if app["escena"] not in FONDOS_POR_ESCENA:
         return fuente.render(texto, True, color)
     if color == (0, 0, 0):
@@ -309,17 +292,6 @@ def render_texto(texto, fuente, color=(0, 0, 0)):
 def texto_centrado(texto, fuente, centro, color=(0, 0, 0)):
     render = render_texto(texto, fuente, color)
     screen.blit(render, render.get_rect(center=centro))
-
-
-def boton_texto(texto, rect):
-    if rect.collidepoint(pygame.mouse.get_pos()):
-        fondo = (190, 170, 255)
-    else:
-        fondo = (225, 225, 225)
-    pygame.draw.rect(screen, fondo, rect, border_radius=8)
-    pygame.draw.rect(screen, (0, 0, 0), rect, 3, border_radius=8)
-    texto_centrado(texto, fuentetitulo, rect.center)
-    return rect
 
 
 def mostrar_informacion(datos):
@@ -416,33 +388,26 @@ def dibujar_dragon():
     centro_x = game_logic.POS_DRAGON[0] + dragon.get_width() / 2
     centro_y = game_logic.POS_DRAGON[1] + dragon.get_height() / 2
 
-    # 1) Auras justo detras del dragon (se dibujan primero para quedar detras),
-    #    girando sobre su propio eje y creciendo / achicandose
     for i in range(CANTIDAD_AURAS):
         cuadro = aura_cuadros[(int(t * CUADROS_POR_SEG_AURA) + i) % len(aura_cuadros)]
-        # Tamano: el seno va de -1 a 1, se pasa a 0..1 y luego al rango MIN..MAX.
         # Cada aura va desfasada: cuando una esta grande, la otra esta pequena.
         fase = i * 2 * math.pi / CANTIDAD_AURAS
         pulso = (math.sin(t * PULSOS_POR_SEG_AURA * 2 * math.pi + fase) + 1) / 2
         escala = ESCALA_AURA_MIN + (ESCALA_AURA_MAX - ESCALA_AURA_MIN) * pulso
         lado = int(cuadro.get_width() * escala)
         imagen = pygame.transform.scale(cuadro, (lado, lado))
-        # Giro: las auras pares giran en un sentido y las impares en el otro,
-        # y empiezan rotadas 45 grados entre si para que las puntas no coincidan
+        # Giro: las auras pares giran en un sentido y las impares en el otro
         sentido = 1 if i % 2 == 0 else -1
         angulo = sentido * t * VUELTAS_POR_SEG_AURA * 360 + i * 45
         imagen = pygame.transform.rotate(imagen, angulo)
-        # rotate cambia el tamano de la imagen, por eso se centra con get_rect
         screen.blit(imagen, imagen.get_rect(center=(centro_x, centro_y)))
 
-    # 2) El dragon encima, cambiando de cuadro en orden
     cuadro = dragon_cuadros[int(t * CUADROS_POR_SEG_DRAGON) % len(dragon_cuadros)]
     screen.blit(cuadro, game_logic.POS_DRAGON)
 
 
 def cuadro_caminata():
-    # Devuelve 0 o 1: que cuadro toca dibujar. Usa el reloj de pygame, asi que
-    # los personajes suben y bajan todo el tiempo, se muevan o no
+    # Devuelve 0 o 1: que cuadro toca dibujar. Usa el reloj de pygame para que los personajes se muevan igual
     t = pygame.time.get_ticks() / 1000
     return int(t * PASOS_POR_SEG) % 2
 
@@ -638,6 +603,8 @@ def escena_tienda(eventos):
                 app["colorn"] = (app["colorn"] + 1) % len(colores)
             elif ev.key == pygame.K_DOWN:
                 app["colorn"] = (app["colorn"] - 1) % len(colores)
+            elif ev.key == pygame.K_ESCAPE:
+                app["escena"] = "menu"
 
 
 def escena_info(eventos):
